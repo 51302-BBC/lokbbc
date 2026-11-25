@@ -1,0 +1,879 @@
+<title>出缺勤管理系統</title>
+<style>
+/* layout: fixed sidebar + topbar shell; single content pane swapped by role+page via JS visibility toggles */
+:root, :root[data-theme="dark"], :root[data-theme="light"]{
+  --bg:#FFFFFF; --surface:#FFFFFF; --surface-2:#F4F5F7; --border:#E3E5E9;
+  --text:#1B2130; --text-muted:#626B7A; --text-faint:#8A92A0;
+  --accent:#FFFFFF; --accent-ink:#000000; --accent-soft:#EEF0F3; --accent-contrast:#1B2130;
+  --good:#1D8A5E; --good-soft:#E3F6EC; --warn:#B4740E; --warn-soft:#FBF0DC;
+  --bad:#C53434; --bad-soft:#FBE7E7; --pending:#5B6472; --pending-soft:#ECEEF1;
+  color-scheme:light;
+}
+/* committed single light/white theme: the artifact must always render pure white regardless of the viewer's OS or browser theme, so no dark-mode variants are defined */
+*{box-sizing:border-box}
+body{background:var(--bg);color:var(--text);font-family:"Noto Sans TC","Inter",system-ui,sans-serif;}
+h1,h2,h3,h4{font-weight:700;text-wrap:balance;margin:0}
+button{font-family:inherit}
+table{border-collapse:collapse}
+::selection{background:var(--accent-soft)}
+
+.app{display:flex;min-height:100%;}
+
+/* ---- sidebar ---- */
+.sidebar{
+  width:220px;flex:none;background:var(--surface);border-right:1px solid var(--border);
+  display:flex;flex-direction:column;padding:18px 12px;gap:4px;
+  position:sticky;top:env(safe-area-inset-top,0px);height:100vh;overflow-y:auto;
+}
+.brand{display:flex;align-items:center;gap:9px;padding:4px 8px 16px;}
+.brand-mark{width:30px;height:30px;border-radius:8px;background:var(--accent);color:var(--accent-contrast);display:flex;align-items:center;justify-content:center;font-weight:700;font-size:14px;flex:none;box-shadow:inset 0 0 0 1.5px var(--text);}
+.brand-name{font-size:14.5px;font-weight:700;letter-spacing:.2px}
+.nav-section-label{font-size:11px;color:var(--text-faint);font-weight:700;letter-spacing:.06em;padding:14px 10px 6px;text-transform:uppercase;}
+.nav-item{
+  display:flex;align-items:center;gap:10px;padding:9px 10px;border-radius:8px;cursor:pointer;
+  color:var(--text-muted);font-size:13.5px;font-weight:500;border:none;background:none;width:100%;text-align:right;
+  flex-direction:row-reverse; justify-content:flex-start;
+}
+.nav-item:hover{background:var(--surface-2);color:var(--text)}
+.nav-item.active{background:var(--accent-soft);color:var(--accent-ink);font-weight:700}
+.sidebar-foot{margin-top:auto;padding:10px 8px;font-size:11.5px;color:var(--text-faint);border-top:1px solid var(--border);padding-top:12px}
+
+/* ---- main / topbar ---- */
+.main{flex:1;min-width:0;display:flex;flex-direction:column;min-height:100vh;}
+.topbar{
+  position:sticky;top:env(safe-area-inset-top,0px);z-index:5;background:var(--bg);
+  display:flex;align-items:center;justify-content:space-between;gap:16px;
+  padding:16px 28px;border-bottom:1px solid var(--border);flex-wrap:wrap;
+}
+.topbar-title{font-size:19px;font-weight:700}
+.topbar-sub{font-size:12.5px;color:var(--text-muted);margin-top:2px}
+.role-switch{display:flex;background:var(--surface);border:1px solid var(--border);border-radius:9px;padding:3px;gap:2px;}
+.role-switch button{
+  border:none;background:none;padding:7px 13px;border-radius:7px;font-size:12.5px;font-weight:600;
+  color:var(--text-muted);cursor:pointer;white-space:nowrap;
+}
+.role-switch button.active{background:var(--accent);color:var(--accent-contrast);box-shadow:inset 0 0 0 1.5px var(--text)}
+.user-chip{display:flex;align-items:center;gap:9px;}
+.avatar{width:32px;height:32px;border-radius:50%;background:var(--accent-soft);color:var(--accent-ink);display:flex;align-items:center;justify-content:center;font-weight:700;font-size:13px;flex:none}
+.user-meta{font-size:12.5px;line-height:1.35}
+.user-meta b{font-size:13px}
+.user-meta span{color:var(--text-faint);display:block}
+
+.content{padding:24px 28px 60px;display:flex;flex-direction:column;gap:20px;}
+.page{display:flex;flex-direction:column;gap:20px;}
+
+/* ---- primitives ---- */
+.grid{display:grid;gap:16px}
+.grid-4{grid-template-columns:repeat(4,1fr)}
+.grid-3{grid-template-columns:repeat(3,1fr)}
+.grid-2{grid-template-columns:2fr 1fr}
+@media (max-width:860px){.grid-4,.grid-3,.grid-2{grid-template-columns:1fr}}
+
+.card{background:var(--surface);border:1px solid var(--border);border-radius:12px;padding:18px;min-width:0;}
+.card-head{display:flex;align-items:baseline;justify-content:space-between;gap:10px;margin-bottom:14px;flex-wrap:wrap}
+.card-head h3{font-size:15px}
+.card-head .hint{font-size:12px;color:var(--text-faint)}
+
+.stat-card{display:flex;flex-direction:column;gap:6px}
+.stat-label{font-size:12.5px;color:var(--text-muted);display:flex;align-items:center;gap:6px}
+.stat-value{font-size:26px;font-weight:700;font-variant-numeric:tabular-nums}
+.stat-value small{font-size:13px;color:var(--text-faint);font-weight:500}
+.stat-delta{font-size:12px;color:var(--text-faint)}
+
+.btn{border:1px solid var(--border);background:var(--surface);color:var(--text);padding:8px 14px;border-radius:8px;font-size:13px;font-weight:600;cursor:pointer;display:inline-flex;align-items:center;gap:6px;white-space:nowrap;flex:none;}
+.btn:hover{background:var(--surface-2)}
+.btn-primary{background:var(--accent);border-color:var(--text);color:var(--accent-contrast)}
+.btn-primary:hover{filter:brightness(0.95)}
+.btn-ghost{background:none;border-color:transparent;color:var(--text-muted)}
+.btn-sm{padding:5px 10px;font-size:12px;border-radius:6px}
+.btn-danger{color:var(--bad);border-color:var(--bad-soft)}
+.btn:focus-visible,.nav-item:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-visible,.tab:focus-visible{outline:2px solid var(--text);outline-offset:1px}
+
+.pill{display:inline-flex;align-items:center;gap:5px;padding:3px 10px;border-radius:999px;font-size:12px;font-weight:700;white-space:nowrap}
+.pill-good{background:var(--good-soft);color:var(--good)}
+.pill-warn{background:var(--warn-soft);color:var(--warn)}
+.pill-bad{background:var(--bad-soft);color:var(--bad)}
+.pill-pending{background:var(--pending-soft);color:var(--pending)}
+.pill-dot{width:6px;height:6px;border-radius:50%;background:currentColor}
+
+.tabs{display:flex;gap:4px;border-bottom:1px solid var(--border);margin-bottom:16px;overflow-x:auto}
+.tab{padding:9px 4px;margin-right:18px;font-size:13.5px;font-weight:600;color:var(--text-muted);background:none;border:none;border-bottom:2px solid transparent;cursor:pointer;white-space:nowrap}
+.tab.active{color:var(--accent-ink);border-color:var(--text)}
+
+label.field{display:flex;flex-direction:column;gap:5px;font-size:12.5px;color:var(--text-muted);font-weight:600}
+input,select,textarea{
+  font-family:inherit;font-size:13.5px;padding:8px 10px;border:1px solid var(--border);border-radius:8px;
+  background:var(--surface-2);color:var(--text);width:100%;
+}
+textarea{resize:vertical;min-height:64px}
+.field-row{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+@media (max-width:640px){.field-row{grid-template-columns:1fr}}
+form.stack{display:flex;flex-direction:column;gap:12px}
+
+.tablewrap{overflow-x:auto}
+table.data{width:100%;font-size:13px;min-width:560px}
+table.data th{text-align:left;color:var(--text-faint);font-weight:600;font-size:11.5px;letter-spacing:.03em;text-transform:uppercase;padding:9px 10px;border-bottom:1px solid var(--border);white-space:nowrap}
+table.data td{padding:11px 10px;border-bottom:1px solid var(--border);vertical-align:middle;color:var(--text)}
+table.data tr:last-child td{border-bottom:none}
+table.data tbody tr:hover{background:var(--surface-2)}
+table.data th.num,table.data td.num{text-align:right}
+.num{font-variant-numeric:tabular-nums}
+.num input{text-align:right}
+.cellmuted{color:var(--text-faint);font-size:12px}
+.actions-cell{display:flex;gap:6px;justify-content:flex-start}
+
+.bar-row{display:flex;align-items:center;gap:10px;font-size:12.5px}
+.bar-row .lbl{width:84px;flex:none;color:var(--text-muted)}
+.bar-track{flex:1;height:8px;background:#E7E9EC;border-radius:999px;overflow:hidden;border:1px solid var(--border)}
+.bar-fill{height:100%;background:var(--text);border-radius:999px}
+.bar-val{width:46px;flex:none;text-align:left;font-variant-numeric:tabular-nums;color:var(--text-faint)}
+
+.quota-card{display:flex;flex-direction:column;gap:3px}
+.quota-top{display:flex;justify-content:space-between;font-size:13px;font-weight:600}
+.quota-top small{color:var(--text-faint);font-weight:500;font-variant-numeric:tabular-nums}
+
+.cal-grid{display:grid;grid-template-columns:repeat(7,1fr);gap:6px;font-size:12.5px}
+.cal-dow{text-align:center;color:var(--text-faint);font-weight:700;font-size:11px;padding-bottom:4px}
+.cal-cell{min-height:64px;border:1px solid var(--border);border-radius:8px;padding:5px 6px;display:flex;flex-direction:column;gap:3px;background:var(--surface-2)}
+.cal-cell.off{background:transparent;border-color:transparent}
+.cal-cell.holiday{background:var(--bad-soft)}
+.cal-cell.today{border-color:var(--text);box-shadow:inset 0 0 0 1px var(--text)}
+.cal-daynum{font-weight:700;font-variant-numeric:tabular-nums}
+.cal-tag{font-size:10px;border-radius:4px;padding:1px 4px;background:var(--accent-soft);color:var(--accent-ink);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.cal-tag.leave{background:var(--good-soft);color:var(--good)}
+.cal-tag.out{background:var(--warn-soft);color:var(--warn)}
+
+.empty{display:flex;flex-direction:column;align-items:center;gap:8px;padding:40px 10px;color:var(--text-faint);text-align:center;font-size:13px}
+
+.clock-face{display:flex;flex-direction:column;align-items:center;gap:14px;padding:30px 10px}
+.clock-time{font-size:44px;font-weight:700;font-variant-numeric:tabular-nums;letter-spacing:.02em}
+.clock-date{color:var(--text-muted);font-size:13px}
+.clock-btn{width:150px;height:150px;border-radius:50%;border:2px solid var(--text);cursor:pointer;color:var(--accent-contrast);font-size:16px;font-weight:700;display:flex;flex-direction:column;gap:6px;align-items:center;justify-content:center;background:var(--accent);box-shadow:0 10px 28px -14px rgba(0,0,0,.45)}
+.clock-btn.in{background:var(--bad);border-color:var(--bad);color:#fff}
+.clock-status{font-size:12.5px;color:var(--text-muted)}
+
+.toast{position:fixed;bottom:22px;left:50%;transform:translateX(-50%) translateY(10px);background:var(--text);color:var(--bg);padding:11px 18px;border-radius:9px;font-size:13px;font-weight:600;opacity:0;pointer-events:none;transition:opacity .18s,transform .18s;z-index:50;box-shadow:0 10px 30px -10px rgba(0,0,0,.4)}
+.toast.show{opacity:1;transform:translateX(-50%) translateY(0)}
+
+.note{font-size:12px;color:var(--text-faint);background:var(--surface-2);border:1px dashed var(--border);border-radius:8px;padding:9px 12px;line-height:1.5}
+
+/* mobile */
+.menu-btn{display:none;background:none;border:1px solid var(--border);border-radius:8px;padding:7px;color:var(--text)}
+@media (max-width:860px){
+  .sidebar{position:fixed;left:0;top:0;bottom:0;z-index:20;transform:translateX(-100%);transition:transform .2s;box-shadow:0 0 0 2000px rgba(0,0,0,0);}
+  .sidebar.open{transform:translateX(0);box-shadow:0 0 0 2000px rgba(0,0,0,.35)}
+  .menu-btn{display:inline-flex}
+  .topbar{padding:14px 16px}
+  .content{padding:16px 16px 50px}
+}
+</style>
+
+<div class="app">
+  <aside class="sidebar" id="sidebar">
+    <div class="brand"><div class="brand-mark">勤</div><div class="brand-name">出缺勤管理系統</div></div>
+    <nav id="nav"></nav>
+    <div class="sidebar-foot">樣板原型 · 僅供介面與流程參考<br>資料皆為示範用假資料</div>
+  </aside>
+
+  <div class="main">
+    <header class="topbar">
+      <div style="display:flex;align-items:center;gap:10px">
+        <button class="menu-btn" id="menuBtn" aria-label="開啟選單">選單</button>
+        <div>
+          <div class="topbar-title" id="pageTitle">總覽</div>
+          <div class="topbar-sub" id="pageSub">—</div>
+        </div>
+      </div>
+      <div style="display:flex;align-items:center;gap:16px;flex-wrap:wrap">
+        <div class="role-switch" id="roleSwitch"></div>
+        <div class="user-chip">
+          <div class="avatar" id="avatar">王</div>
+          <div class="user-meta"><b id="userName">王小明</b><span id="userRole">員工 · 產品部</span></div>
+        </div>
+      </div>
+    </header>
+
+    <main class="content" id="content"></main>
+  </div>
+</div>
+
+<div class="toast" id="toast"></div>
+
+<script>
+(function(){
+"use strict";
+
+/* ---------------- icons disabled: UI uses text labels only ---------------- */
+function icon(name){ return ''; }
+
+/* ---------------- mock data ---------------- */
+var ME = {id:"E1023", name:"王小明", dept:"產品部", title:"前端工程師", manager:"張經理"};
+
+var EMPLOYEES = [
+  {id:"E1023", name:"王小明", dept:"產品部", title:"前端工程師", onboard:"2022-03-14", status:"在職", manager:"張經理", role:"employee"},
+  {id:"E1101", name:"李小華", dept:"產品部", title:"後端工程師", onboard:"2021-11-02", status:"在職", manager:"張經理", role:"employee"},
+  {id:"E1177", name:"陳大文", dept:"業務部", title:"業務專員", onboard:"2023-06-20", status:"在職", manager:"張經理", role:"employee"},
+  {id:"E1050", name:"林美玲", dept:"業務部", title:"業務主任", onboard:"2020-08-11", status:"在職", manager:"張經理", role:"employee"},
+  {id:"M2001", name:"張經理", dept:"產品部", title:"產品經理", onboard:"2018-05-02", status:"在職", manager:"陳總", role:"manager"},
+  {id:"H3001", name:"周佳蓉", dept:"人資行政部", title:"人資專員", onboard:"2019-09-16", status:"在職", manager:"陳總", role:"hr"},
+  {id:"B9000", name:"陳總", dept:"經營管理部", title:"總經理", onboard:"2015-01-05", status:"在職", manager:"—", role:"boss"}
+];
+
+var LEAVE_TYPES = ["特休","事假","病假","婚喪公假"];
+var QUOTAS = {
+  "E1023": {"特休":{used:24,total:112}, "事假":{used:8,total:40}, "病假":{used:4,total:240}, "婚喪公假":{used:0,total:64}},
+  "E1101": {"特休":{used:40,total:96}, "事假":{used:0,total:40}, "病假":{used:16,total:240}, "婚喪公假":{used:0,total:64}},
+  "E1177": {"特休":{used:12,total:56}, "事假":{used:16,total:40}, "病假":{used:0,total:240}, "婚喪公假":{used:24,total:64}},
+  "E1050": {"特休":{used:64,total:112}, "事假":{used:8,total:40}, "病假":{used:8,total:240}, "婚喪公假":{used:0,total:64}}
+};
+
+var HOLIDAYS = {5:"開國紀念日", 101:"尾牙", 128:"春節"}; // demo markers (day-of-month -> label) within Nov grid cells unused; see calendar build below
+
+var uid = 100;
+function nextId(){ return "R" + (uid++); }
+
+var REQUESTS = [
+  {id:nextId(), type:"leave", sub:"特休", applicant:"王小明", empId:"E1023", dept:"產品部", start:"2026-11-20", end:"2026-11-21", hours:16, reason:"返鄉辦理戶務", status:"approved", submitted:"2026-11-10"},
+  {id:nextId(), type:"overtime", sub:"加班", applicant:"王小明", empId:"E1023", dept:"產品部", start:"2026-11-18 19:00", end:"2026-11-18 21:00", hours:2, reason:"版本上線支援", status:"pending", submitted:"2026-11-17"},
+  {id:nextId(), type:"outing", sub:"外出", applicant:"王小明", empId:"E1023", dept:"產品部", start:"2026-11-22 14:00", end:"2026-11-22 15:30", hours:1.5, reason:"拜訪客戶", status:"pending", submitted:"2026-11-21"},
+  {id:nextId(), type:"expense", sub:"報帳", applicant:"王小明", empId:"E1023", dept:"產品部", start:"2026-11-15", end:"2026-11-15", amount:320, reason:"客戶拜訪計程車費", status:"approved", submitted:"2026-11-16"},
+  {id:nextId(), type:"reclock", sub:"補打卡", applicant:"王小明", empId:"E1023", dept:"產品部", start:"2026-11-19 09:02", end:"-", reason:"忘記刷卡，門禁紀錄可查", status:"pending", submitted:"2026-11-19"},
+  {id:nextId(), type:"leave", sub:"事假", applicant:"李小華", empId:"E1101", dept:"產品部", start:"2026-11-25", end:"2026-11-25", hours:8, reason:"銀行開戶手續", status:"pending", submitted:"2026-11-20"},
+  {id:nextId(), type:"overtime", sub:"加班", applicant:"陳大文", empId:"E1177", dept:"業務部", start:"2026-11-24 18:30", end:"2026-11-24 20:30", hours:2, reason:"季末報價彙整", status:"pending", submitted:"2026-11-22"},
+  {id:nextId(), type:"outing", sub:"外出", applicant:"林美玲", empId:"E1050", dept:"業務部", start:"2026-11-23 10:00", end:"2026-11-23 12:00", hours:2, reason:"客戶簽約", status:"pending", submitted:"2026-11-22"},
+  {id:nextId(), type:"expense", sub:"報帳", applicant:"陳大文", empId:"E1177", dept:"業務部", start:"2026-11-12", end:"2026-11-12", amount:1200, reason:"客戶餐敘", status:"pending", submitted:"2026-11-13"},
+  {id:nextId(), type:"profile", sub:"個資異動", applicant:"李小華", empId:"E1101", dept:"產品部", field:"聯絡電話", from:"0912-000-111", to:"0988-222-333", status:"pending", submitted:"2026-11-21"},
+  {id:nextId(), type:"leave", sub:"病假", applicant:"林美玲", empId:"E1050", dept:"業務部", start:"2026-11-10", end:"2026-11-10", hours:8, reason:"感冒就醫", status:"approved", submitted:"2026-11-09"},
+  {id:nextId(), type:"leave", sub:"特休", applicant:"陳大文", empId:"E1177", dept:"業務部", start:"2026-11-27", end:"2026-11-28", hours:16, reason:"家庭旅遊", status:"rejected", submitted:"2026-11-18", note:"當週排班人力不足"}
+];
+
+var ATTENDANCE = [
+  {date:"2026-11-16", in:"08:56", out:"18:03", hours:"8.1", status:"正常"},
+  {date:"2026-11-17", in:"09:04", out:"18:10", hours:"8.1", status:"遲到"},
+  {date:"2026-11-18", in:"08:51", out:"20:32", hours:"10.7", status:"加班"},
+  {date:"2026-11-19", in:"—", out:"18:05", hours:"7.0", status:"缺卡（補打卡待審）"},
+  {date:"2026-11-20", in:"—", out:"—", hours:"0", status:"特休"},
+  {date:"2026-11-21", in:"—", out:"—", hours:"0", status:"特休"},
+  {date:"2026-11-23", in:"08:49", out:"—", hours:"—", status:"進行中"}
+];
+
+var TASKS = [
+  {title:"出缺勤系統 UI 樣板確認", due:"2026-11-24", status:"進行中"},
+  {title:"Q4 績效自評表填寫", due:"2026-11-28", status:"未開始"},
+  {title:"產品部週報", due:"2026-11-23", status:"進行中"}
+];
+
+var CAL_NOTES = {
+  "2026-11-01":{label:"假", type:"holiday"},
+  "2026-11-08":{label:"假", type:"holiday"},
+  "2026-11-11":{label:"特休 王小明", type:"leave"},
+  "2026-11-15":{label:"假", type:"holiday"},
+  "2026-11-20":{label:"特休 王小明", type:"leave"},
+  "2026-11-21":{label:"特休 王小明", type:"leave"},
+  "2026-11-22":{label:"假", type:"holiday"},
+  "2026-11-23":{label:"外出 林美玲", type:"out"},
+  "2026-11-25":{label:"事假 李小華", type:"leave"},
+  "2026-11-29":{label:"假", type:"holiday"}
+};
+
+var STATUS_LABEL = {pending:"待審核", approved:"已核准", rejected:"已駁回"};
+var STATUS_PILL = {pending:"pill-pending", approved:"pill-good", rejected:"pill-bad"};
+var TYPE_LABEL = {leave:"假單", outing:"外出單", overtime:"加班單", expense:"報帳", reclock:"補打卡", profile:"個資異動"};
+
+/* ---------------- nav config ---------------- */
+var NAV = {
+  employee: [
+    {key:"dashboard", label:"首頁", icon:"home"},
+    {key:"clock", label:"打卡", icon:"clock"},
+    {key:"apply", label:"我的申請", icon:"doc"},
+    {key:"records", label:"出缺勤紀錄", icon:"table"},
+    {key:"calendar", label:"行事曆", icon:"cal"},
+    {key:"profile", label:"個人資料", icon:"user"}
+  ],
+  manager: [
+    {key:"dashboard", label:"首頁", icon:"home"},
+    {key:"approvals", label:"待審核表單", icon:"inbox"},
+    {key:"team", label:"團隊出缺勤", icon:"users"},
+    {key:"teamcal", label:"團隊行事曆", icon:"cal"}
+  ],
+  hr: [
+    {key:"dashboard", label:"首頁", icon:"home"},
+    {key:"employees", label:"員工管理", icon:"users"},
+    {key:"quotas", label:"假勤時數設定", icon:"sliders"},
+    {key:"approvals", label:"待審核申請", icon:"inbox"},
+    {key:"reports", label:"報表匯出", icon:"chart"}
+  ],
+  boss: [
+    {key:"overview", label:"總覽", icon:"chart"},
+    {key:"employees", label:"員工總覽", icon:"users"},
+    {key:"allrequests", label:"假勤總覽", icon:"doc"},
+    {key:"permissions", label:"權限管理", icon:"shield"}
+  ]
+};
+var ROLE_LABEL = {employee:"員工", manager:"主管／經理", hr:"行政", boss:"老闆"};
+var ROLE_USER = {
+  employee:{name:"王小明", sub:"員工 · 產品部", initial:"王"},
+  manager:{name:"張經理", sub:"主管／經理 · 產品部", initial:"張"},
+  hr:{name:"周佳蓉", sub:"行政 · 人資行政部", initial:"周"},
+  boss:{name:"陳總", sub:"老闆 · 經營管理部", initial:"陳"}
+};
+
+var state = {
+  role: "employee",
+  page: {employee:"dashboard", manager:"dashboard", hr:"dashboard", boss:"overview"},
+  clockedIn: false,
+  clockInAt: null
+};
+
+try{
+  var saved = JSON.parse(localStorage.getItem("attn-proto-state")||"null");
+  if(saved && saved.role) state.role = saved.role;
+}catch(e){}
+
+function persist(){
+  try{ localStorage.setItem("attn-proto-state", JSON.stringify({role:state.role})); }catch(e){}
+}
+
+/* ---------------- toast ---------------- */
+var toastTimer=null;
+function toast(msg){
+  var el = document.getElementById("toast");
+  el.textContent = msg;
+  el.classList.add("show");
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(function(){ el.classList.remove("show"); }, 2200);
+}
+
+/* ---------------- helpers ---------------- */
+function escapeHtml(s){
+  return String(s==null?"":s).replace(/[&<>"']/g, function(c){
+    return {"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c];
+  });
+}
+function statusPill(s){
+  return '<span class="pill '+STATUS_PILL[s]+'"><span class="pill-dot"></span>'+STATUS_LABEL[s]+'</span>';
+}
+function fmtRange(r){
+  if(r.type==="expense") return r.start;
+  if(r.type==="profile") return r.field+"："+r.from+" → "+r.to;
+  if(r.end && r.end!=="-" && r.end!==r.start) return r.start+" ~ "+r.end;
+  return r.start;
+}
+function fmtQty(r){
+  if(r.type==="expense") return "NT$ "+r.amount;
+  if(r.hours!=null) return r.hours+" 小時";
+  return "—";
+}
+
+/* ---------------- render: requests table ---------------- */
+function requestsTable(list, opts){
+  opts = opts || {};
+  if(!list.length) return '<div class="empty">'+icon("inbox")+'<div>目前沒有符合條件的申請紀錄</div></div>';
+  var showActions = !!opts.actions;
+  var showApplicant = opts.applicant !== false;
+  var rows = list.map(function(r){
+    var actionCell = "";
+    if(showActions && r.status==="pending"){
+      actionCell = '<div class="actions-cell">'+
+        '<button class="btn btn-sm btn-primary" data-act="approve" data-id="'+r.id+'">核准</button>'+
+        '<button class="btn btn-sm btn-danger" data-act="reject" data-id="'+r.id+'">駁回</button>'+
+        '</div>';
+    } else if(showActions){
+      actionCell = '<span class="cellmuted">'+(r.note? "備註："+escapeHtml(r.note) : "已處理")+'</span>';
+    }
+    return '<tr>'+
+      '<td><span class="pill pill-pending" style="background:var(--surface-2);color:var(--text-muted)">'+TYPE_LABEL[r.type]+(r.sub && r.sub!==TYPE_LABEL[r.type] ? " · "+r.sub : "")+'</span></td>'+
+      (showApplicant ? '<td>'+escapeHtml(r.applicant)+'<div class="cellmuted">'+escapeHtml(r.dept)+'</div></td>' : '')+
+      '<td class="num">'+escapeHtml(fmtRange(r))+'</td>'+
+      '<td class="num">'+escapeHtml(fmtQty(r))+'</td>'+
+      '<td class="cellmuted">'+escapeHtml(r.reason||"—")+'</td>'+
+      '<td>'+statusPill(r.status)+'</td>'+
+      (showActions ? '<td>'+actionCell+'</td>' : '')+
+    '</tr>';
+  }).join("");
+  return '<div class="tablewrap"><table class="data"><thead><tr>'+
+    '<th>類別</th>'+(showApplicant?'<th>申請人</th>':'')+'<th class="num">日期／時間</th><th class="num">數量</th><th>事由</th><th>狀態</th>'+(showActions?'<th>處理</th>':'')+
+    '</tr></thead><tbody>'+rows+'</tbody></table></div>';
+}
+
+/* ---------------- action handlers ---------------- */
+function approveRequest(id, approve){
+  var r = REQUESTS.find(function(x){return x.id===id;});
+  if(!r) return;
+  r.status = approve ? "approved" : "rejected";
+  toast((approve?"已核准":"已駁回")+" "+r.applicant+" 的"+TYPE_LABEL[r.type]+"申請");
+  render();
+}
+
+/* ---------------- pages: employee ---------------- */
+function pageEmployeeDashboard(){
+  var q = QUOTAS[ME.id];
+  var mine = REQUESTS.filter(function(r){return r.empId===ME.id;});
+  var pendingMine = mine.filter(function(r){return r.status==="pending";}).length;
+  var bars = LEAVE_TYPES.map(function(t){
+    var d = q[t]; var pct = Math.round((d.used/d.total)*100);
+    return '<div class="bar-row"><div class="lbl">'+t+'</div><div class="bar-track"><div class="bar-fill" style="width:'+pct+'%"></div></div><div class="bar-val">'+d.used+'/'+d.total+'h</div></div>';
+  }).join("");
+
+  return '<div class="page">'+
+    '<div class="grid grid-4">'+
+      statCard("clock","本月出勤天數","19","天 · 全勤")+
+      statCard("doc","待審核申請",pendingMine,"筆進行中")+
+      statCard("bolt","本月加班","2.0","小時")+
+      statCard("cal","特休剩餘",(q["特休"].total-q["特休"].used),"小時")+
+    '</div>'+
+    '<div class="grid grid-2">'+
+      '<div class="card"><div class="card-head"><h3>我的待審核與近期申請</h3><span class="hint">共 '+mine.length+' 筆</span></div>'+requestsTable(mine.slice(0,5), {applicant:false})+'</div>'+
+      '<div class="card"><div class="card-head"><h3>請假時數使用狀況</h3></div>'+bars+'</div>'+
+    '</div>'+
+    '<div class="grid grid-2">'+
+      '<div class="card"><div class="card-head"><h3>我負責的任務</h3></div>'+tasksList()+'</div>'+
+      '<div class="card"><div class="card-head"><h3>快速申請</h3></div>'+quickApplyRow()+'</div>'+
+    '</div>'+
+  '</div>';
+}
+function statCard(ic,label,value,sub){
+  return '<div class="card stat-card"><div class="stat-label">'+icon(ic)+label+'</div><div class="stat-value">'+value+' <small>'+sub+'</small></div></div>';
+}
+function tasksList(){
+  return '<div style="display:flex;flex-direction:column;gap:10px">'+TASKS.map(function(t){
+    var pill = t.status==="進行中" ? "pill-warn" : "pill-pending";
+    return '<div style="display:flex;justify-content:space-between;align-items:center;gap:10px;padding:9px 0;border-bottom:1px solid var(--border)">'+
+      '<div><div style="font-weight:600;font-size:13.5px">'+escapeHtml(t.title)+'</div><div class="cellmuted">期限 '+t.due+'</div></div>'+
+      '<span class="pill '+pill+'">'+t.status+'</span></div>';
+  }).join("")+'</div>';
+}
+function quickApplyRow(){
+  var items = [["leave","假單"],["outing","外出單"],["overtime","加班單"],["expense","報帳"]];
+  return '<div class="grid grid-4" style="gap:10px">'+items.map(function(it){
+    return '<button class="btn" style="justify-content:center;height:40px" data-goto-apply="'+it[0]+'">'+it[1]+'</button>';
+  }).join("")+'</div>';
+}
+
+function pageClock(){
+  var now = new Date();
+  var timeStr = now.toLocaleTimeString("zh-TW",{hour:"2-digit",minute:"2-digit",second:"2-digit"});
+  var dateStr = now.toLocaleDateString("zh-TW",{year:"numeric",month:"long",day:"numeric",weekday:"long"});
+  var statusText = state.clockedIn ? "已於 "+state.clockInAt+" 上班打卡" : "今日尚未打卡";
+  return '<div class="page">'+
+    '<div class="grid grid-2">'+
+      '<div class="card"><div class="clock-face">'+
+        '<div class="clock-time" id="liveClock">'+timeStr+'</div>'+
+        '<div class="clock-date">'+dateStr+'</div>'+
+        '<button class="clock-btn '+(state.clockedIn?'in':'')+'" id="clockBtn">'+icon("clock")+'<span>'+(state.clockedIn?"下班打卡":"上班打卡")+'</span></button>'+
+        '<div class="clock-status">'+statusText+'</div>'+
+      '</div></div>'+
+      '<div class="card"><div class="card-head"><h3>補打卡申請</h3><span class="hint">漏刷卡時使用</span></div>'+
+        '<form class="stack" id="reclockForm">'+
+          '<div class="field-row">'+
+            '<label class="field">日期<input type="date" id="rc-date" value="2026-11-23" required></label>'+
+            '<label class="field">卡別<select id="rc-kind"><option>上班卡</option><option>下班卡</option></select></label>'+
+          '</div>'+
+          '<label class="field">實際時間<input type="time" id="rc-time" value="09:00" required></label>'+
+          '<label class="field">原因說明<textarea id="rc-reason" placeholder="例：門禁卡故障，警衛室可佐證" required></textarea></label>'+
+          '<button class="btn btn-primary" type="submit" style="align-self:flex-start">'+icon("check")+'送出補打卡申請</button>'+
+        '</form>'+
+      '</div>'+
+    '</div>'+
+    '<div class="card"><div class="card-head"><h3>近 7 天出缺勤</h3></div>'+attendanceTable(ATTENDANCE)+'</div>'+
+  '</div>';
+}
+
+function attendanceTable(rows){
+  return '<div class="tablewrap"><table class="data"><thead><tr><th class="num">日期</th><th class="num">上班卡</th><th class="num">下班卡</th><th class="num">工時</th><th>狀態</th></tr></thead><tbody>'+
+    rows.map(function(r){
+      return '<tr><td class="num">'+r.date+'</td><td class="num">'+r.in+'</td><td class="num">'+r.out+'</td><td class="num">'+r.hours+'</td><td>'+r.status+'</td></tr>';
+    }).join("")+
+  '</tbody></table></div>';
+}
+
+var APPLY_TAB_FIELDS = {
+  leave: {title:"假單申請", fields:function(){
+    return '<div class="field-row"><label class="field">假別<select id="ap-sub">'+LEAVE_TYPES.map(function(t){return '<option>'+t+'</option>';}).join("")+'</select></label>'+
+    '<label class="field">預估時數<input type="number" id="ap-hours" value="8" min="1" required></label></div>'+
+    '<div class="field-row"><label class="field">開始日期<input type="date" id="ap-start" value="2026-11-26" required></label>'+
+    '<label class="field">結束日期<input type="date" id="ap-end" value="2026-11-26" required></label></div>'+
+    '<label class="field">事由<textarea id="ap-reason" placeholder="請簡述請假原因" required></textarea></label>';
+  }},
+  outing: {title:"外出單申請", fields:function(){
+    return '<div class="field-row"><label class="field">日期<input type="date" id="ap-start" value="2026-11-26" required></label>'+
+    '<label class="field">時段<input type="text" id="ap-time" placeholder="例：14:00-16:00" required></label></div>'+
+    '<label class="field">外出事由<textarea id="ap-reason" placeholder="例：拜訪客戶、對外洽公" required></textarea></label>';
+  }},
+  overtime: {title:"加班單申請", fields:function(){
+    return '<div class="field-row"><label class="field">日期<input type="date" id="ap-start" value="2026-11-26" required></label>'+
+    '<label class="field">時段<input type="text" id="ap-time" placeholder="例：19:00-21:00" required></label></div>'+
+    '<label class="field">加班事由<textarea id="ap-reason" placeholder="請說明加班原因" required></textarea></label>';
+  }},
+  expense: {title:"報帳申請", fields:function(){
+    return '<div class="field-row"><label class="field">日期<input type="date" id="ap-start" value="2026-11-26" required></label>'+
+    '<label class="field">金額 (NT$)<input type="number" id="ap-amount" value="500" min="1" required></label></div>'+
+    '<label class="field">報帳事由<textarea id="ap-reason" placeholder="例：客戶拜訪交通費" required></textarea></label>';
+  }}
+};
+var applyTab = "leave";
+function pageApply(){
+  var mine = REQUESTS.filter(function(r){return r.empId===ME.id;}).slice().reverse();
+  var tabsHtml = Object.keys(APPLY_TAB_FIELDS).map(function(k){
+    return '<button class="tab '+(k===applyTab?'active':'')+'" data-apply-tab="'+k+'">'+TYPE_LABEL[k]+'</button>';
+  }).join("");
+  var cfg = APPLY_TAB_FIELDS[applyTab];
+  return '<div class="page">'+
+    '<div class="grid grid-2">'+
+      '<div class="card">'+
+        '<div class="tabs">'+tabsHtml+'</div>'+
+        '<form class="stack" id="applyForm" data-type="'+applyTab+'">'+cfg.fields()+
+        '<button class="btn btn-primary" type="submit" style="align-self:flex-start">'+icon("check")+'送出'+TYPE_LABEL[applyTab]+'</button>'+
+        '</form>'+
+      '</div>'+
+      '<div class="card"><div class="card-head"><h3>請假時數剩餘</h3></div>'+LEAVE_TYPES.map(function(t){
+        var d = QUOTAS[ME.id][t];
+        return '<div class="quota-card" style="margin-bottom:10px"><div class="quota-top"><span>'+t+'</span><small>剩 '+(d.total-d.used)+' / '+d.total+' 小時</small></div>'+
+          '<div class="bar-track" style="margin-top:4px"><div class="bar-fill" style="width:'+Math.round(d.used/d.total*100)+'%"></div></div></div>';
+      }).join("")+'</div>'+
+    '</div>'+
+    '<div class="card"><div class="card-head"><h3>我的申請紀錄</h3><span class="hint">共 '+mine.length+' 筆</span></div>'+requestsTable(mine, {applicant:false})+'</div>'+
+  '</div>';
+}
+
+function pageRecords(){
+  return '<div class="page">'+
+    '<div class="card"><div class="card-head"><h3>出缺勤紀錄</h3><span class="hint">2026 年 11 月</span></div>'+attendanceTable(ATTENDANCE)+'</div>'+
+  '</div>';
+}
+
+function pad2(n){ return (n<10?"0":"")+n; }
+function buildCalendar(year, month, notes, title){
+  var first = new Date(year, month, 1);
+  var startDow = first.getDay();
+  var days = new Date(year, month+1, 0).getDate();
+  var cells = [];
+  for(var i=0;i<startDow;i++) cells.push('<div class="cal-cell off"></div>');
+  for(var d=1; d<=days; d++){
+    var key = year+"-"+pad2(month+1)+"-"+pad2(d);
+    var note = notes[key];
+    var isToday = (d===23 && month===10);
+    var cls = "cal-cell"+(note && note.type==="holiday" ? " holiday":"")+(isToday?" today":"");
+    cells.push('<div class="'+cls+'"><div class="cal-daynum">'+d+'</div>'+(note?'<div class="cal-tag '+note.type+'">'+note.label+'</div>':'')+'</div>');
+  }
+  var dow = ["日","一","二","三","四","五","六"].map(function(x){return '<div class="cal-dow">'+x+'</div>';}).join("");
+  return '<div class="card"><div class="card-head"><h3>'+title+'</h3><span class="hint">紅底為國定假日／公司休假</span></div><div class="cal-grid">'+dow+cells.join("")+'</div></div>';
+}
+function pageCalendar(){
+  return '<div class="page">'+buildCalendar(2026,10,CAL_NOTES,"公司行事曆 · 2026 年 11 月")+
+    '<div class="note">此檢視同時顯示國定假日與同事已核准的假單／外出單，方便排定會議與交接。</div></div>';
+}
+
+function pageProfile(){
+  return '<div class="page"><div class="grid grid-2">'+
+    '<div class="card"><div class="card-head"><h3>基本資料</h3></div>'+
+      '<form class="stack" id="profileForm">'+
+        '<div class="field-row"><label class="field">姓名<input value="王小明" disabled></label><label class="field">員工編號<input value="E1023" disabled></label></div>'+
+        '<div class="field-row"><label class="field">部門<input value="產品部" disabled></label><label class="field">職稱<input value="前端工程師" disabled></label></div>'+
+        '<div class="field-row"><label class="field">聯絡電話<input id="pf-phone" value="0912-345-678"></label><label class="field">緊急聯絡人<input id="pf-ec" value="王大明 (父)"></label></div>'+
+        '<label class="field">通訊地址<input id="pf-addr" value="台北市信義區松仁路100號"></label>'+
+        '<div class="note">灰色欄位需透過行政人員異動，其餘欄位可直接送出修改申請，待行政核准後更新。</div>'+
+        '<button class="btn btn-primary" type="submit" style="align-self:flex-start">'+icon("check")+'送出修改申請</button>'+
+      '</form>'+
+    '</div>'+
+    '<div class="card"><div class="card-head"><h3>修改申請紀錄</h3></div>'+requestsTable(REQUESTS.filter(function(r){return r.type==="profile" && r.applicant==="王小明";}),{applicant:false})+'</div>'+
+  '</div></div>';
+}
+
+/* ---------------- pages: manager ---------------- */
+function teamMembersOf(managerName){
+  return EMPLOYEES.filter(function(e){return e.manager===managerName;});
+}
+function pageManagerDashboard(){
+  var team = teamMembersOf("張經理");
+  var teamIds = team.map(function(e){return e.id;});
+  var teamReqs = REQUESTS.filter(function(r){return teamIds.indexOf(r.empId)>-1;});
+  var pending = teamReqs.filter(function(r){return r.status==="pending";});
+  return '<div class="page">'+
+    '<div class="grid grid-4">'+
+      statCard("users","團隊人數",team.length,"位同仁")+
+      statCard("inbox","待審核表單",pending.length,"筆")+
+      statCard("clock","團隊今日出勤",team.length-0,"/ "+team.length)+
+      statCard("bolt","團隊本月加班","6.0","小時")+
+    '</div>'+
+    '<div class="card"><div class="card-head"><h3>待我審核</h3><span class="hint">共 '+pending.length+' 筆</span></div>'+requestsTable(pending,{actions:true})+'</div>'+
+  '</div>';
+}
+function pageApprovals(scopeFilter, who, allowActions){
+  if(allowActions===undefined) allowActions = true;
+  var list = REQUESTS.filter(scopeFilter).slice().sort(function(a,b){ return a.status==="pending"?-1:1; });
+  return '<div class="page"><div class="card"><div class="card-head"><h3>'+who+'</h3><span class="hint">共 '+list.length+' 筆</span></div>'+requestsTable(list,{actions:allowActions})+'</div></div>';
+}
+function pageTeamAttendance(){
+  var team = teamMembersOf("張經理");
+  var rows = team.map(function(e){
+    return '<tr><td>'+e.name+'<div class="cellmuted">'+e.title+'</div></td><td class="num">08:5'+(e.id.length%6)+'</td><td class="num">—</td><td>'+statusPill("approved").replace(STATUS_LABEL.approved,"正常")+'</td></tr>';
+  }).join("");
+  return '<div class="page"><div class="card"><div class="card-head"><h3>團隊今日出缺勤</h3><span class="hint">'+team.length+' 位成員</span></div>'+
+    '<div class="tablewrap"><table class="data"><thead><tr><th>成員</th><th class="num">上班卡</th><th class="num">下班卡</th><th>狀態</th></tr></thead><tbody>'+rows+'</tbody></table></div></div></div>';
+}
+function pageTeamCalendar(){
+  return '<div class="page">'+buildCalendar(2026,10,CAL_NOTES,"團隊行事曆 · 2026 年 11 月")+'</div>';
+}
+
+/* ---------------- pages: hr ---------------- */
+function pageHrDashboard(){
+  var pendingAll = REQUESTS.filter(function(r){return r.status==="pending" && (r.type==="reclock"||r.type==="expense"||r.type==="profile");});
+  return '<div class="page">'+
+    '<div class="grid grid-4">'+
+      statCard("users","在職員工數",EMPLOYEES.length,"人")+
+      statCard("inbox","待核准(補卡/報帳/個資)",pendingAll.length,"筆")+
+      statCard("chart","本月平均出勤率","97.2","%")+
+      statCard("bolt","本月總加班時數","38.5","小時")+
+    '</div>'+
+    '<div class="card"><div class="card-head"><h3>待我核准</h3></div>'+requestsTable(pendingAll,{actions:true})+'</div>'+
+  '</div>';
+}
+function pageEmployees(readOnly){
+  var rows = EMPLOYEES.map(function(e){
+    return '<tr><td>'+e.name+'<div class="cellmuted">'+e.id+'</div></td><td>'+e.dept+'</td><td>'+e.title+'</td><td class="num">'+e.onboard+'</td><td>'+e.manager+'</td><td>'+
+      '<span class="pill pill-good">'+e.status+'</span></td>'+
+      (readOnly?'':'<td class="actions-cell"><button class="btn btn-sm" data-edit-emp="'+e.id+'">編輯</button><button class="btn btn-sm btn-danger" data-del-emp="'+e.id+'">停用</button></td>')+
+    '</tr>';
+  }).join("");
+  return '<div class="page"><div class="card"><div class="card-head"><h3>員工列表</h3>'+(readOnly?'<span class="hint">唯讀檢視</span>':'<button class="btn btn-primary btn-sm" id="addEmpBtn">'+icon("user")+'新增員工</button>')+'</div>'+
+    '<div class="tablewrap"><table class="data"><thead><tr><th>姓名</th><th>部門</th><th>職稱</th><th class="num">到職日</th><th>直屬主管</th><th>狀態</th>'+(readOnly?'':'<th>操作</th>')+'</tr></thead><tbody>'+rows+'</tbody></table></div>'+
+  '</div></div>';
+}
+function pageQuotas(){
+  var ids = Object.keys(QUOTAS);
+  var rows = ids.map(function(id){
+    var emp = EMPLOYEES.find(function(e){return e.id===id;});
+    var q = QUOTAS[id];
+    return '<tr><td>'+emp.name+'<div class="cellmuted">'+emp.dept+'</div></td>'+
+      LEAVE_TYPES.map(function(t){
+        return '<td class="num"><input type="number" style="width:64px;padding:5px 7px" value="'+q[t].total+'" data-quota="'+id+'|'+t+'"></td>';
+      }).join("")+
+      '</tr>';
+  }).join("");
+  return '<div class="page"><div class="card"><div class="card-head"><h3>假別時數設定</h3><span class="hint">單位：小時，調整後自動儲存於本樣板瀏覽階段</span></div>'+
+    '<div class="tablewrap"><table class="data"><thead><tr><th>員工</th>'+LEAVE_TYPES.map(function(t){return '<th class="num">'+t+'</th>';}).join("")+'</tr></thead><tbody>'+rows+'</tbody></table></div>'+
+  '</div></div>';
+}
+function pageReports(){
+  var cards = [
+    ["chart","請假時數報表","依員工／部門統計各假別使用時數"],
+    ["bolt","加班時數報表","統計加班申請與核准時數"],
+    ["clock","工作時數報表","依打卡紀錄統計實際出勤工時"]
+  ];
+  return '<div class="page"><div class="grid grid-3">'+cards.map(function(c){
+    return '<div class="card"><div class="card-head"><h3>'+c[1]+'</h3></div>'+
+      '<div class="field-row"><label class="field">起<input type="date" value="2026-11-01"></label><label class="field">迄<input type="date" value="2026-11-30"></label></div>'+
+      '<div class="cellmuted" style="margin:8px 0 12px">'+c[2]+'</div>'+
+      '<div style="display:flex;gap:8px"><button class="btn btn-primary btn-sm export-btn">匯出 Excel</button><button class="btn btn-sm export-btn">匯出 PDF</button></div>'+
+    '</div>';
+  }).join("")+'</div></div>';
+}
+
+/* ---------------- pages: boss ---------------- */
+function pageBossOverview(){
+  var depts = ["產品部","業務部","人資行政部","經營管理部"];
+  var rates = [98,95,100,100];
+  var bars = depts.map(function(d,i){
+    return '<div class="bar-row"><div class="lbl">'+d+'</div><div class="bar-track"><div class="bar-fill" style="width:'+rates[i]+'%"></div></div><div class="bar-val">'+rates[i]+'%</div></div>';
+  }).join("");
+  var pendingAll = REQUESTS.filter(function(r){return r.status==="pending";});
+  return '<div class="page">'+
+    '<div class="grid grid-4">'+
+      statCard("users","全公司員工數",EMPLOYEES.length,"人")+
+      statCard("chart","本月平均出勤率","97.2","%")+
+      statCard("bolt","本月總加班時數","38.5","小時")+
+      statCard("inbox","全公司待審核",pendingAll.length,"筆")+
+    '</div>'+
+    '<div class="grid grid-2" style="align-items:start">'+
+      '<div class="card"><div class="card-head"><h3>最新動態</h3><span class="hint">近 5 筆申請</span></div>'+requestsTable(REQUESTS.slice(-5).reverse(),{actions:false})+'</div>'+
+      '<div class="card"><div class="card-head"><h3>各部門出勤率</h3></div>'+bars+'</div>'+
+    '</div>'+
+  '</div>';
+}
+function pagePermissions(){
+  var rows = EMPLOYEES.map(function(e){
+    return '<tr><td>'+e.name+'<div class="cellmuted">'+e.id+'</div></td><td>'+e.dept+'</td><td>'+
+      '<select data-perm="'+e.id+'"><option value="employee" '+(e.role==="employee"?"selected":"")+'>員工</option><option value="manager" '+(e.role==="manager"?"selected":"")+'>主管／經理</option><option value="hr" '+(e.role==="hr"?"selected":"")+'>行政</option><option value="boss" '+(e.role==="boss"?"selected":"")+'>老闆</option></select>'+
+      '</td></tr>';
+  }).join("");
+  return '<div class="page"><div class="card"><div class="card-head"><h3>員工權限設定</h3><span class="hint">變更後立即套用（樣板示範）</span></div>'+
+    '<div class="tablewrap"><table class="data"><thead><tr><th>員工</th><th>部門</th><th>系統角色</th></tr></thead><tbody>'+rows+'</tbody></table></div>'+
+  '</div></div>';
+}
+
+/* ---------------- page registry ---------------- */
+var PAGES = {
+  employee: {
+    dashboard:{title:"首頁", sub:"歡迎回來，王小明", render:pageEmployeeDashboard},
+    clock:{title:"打卡", sub:"上下班打卡與補打卡申請", render:pageClock},
+    apply:{title:"我的申請", sub:"假單／外出單／加班單／報帳", render:pageApply},
+    records:{title:"出缺勤紀錄", sub:"查看每日出勤明細", render:pageRecords},
+    calendar:{title:"行事曆", sub:"公司行事曆與同事動態", render:pageCalendar},
+    profile:{title:"個人資料", sub:"查看與申請修改個人資料", render:pageProfile}
+  },
+  manager: {
+    dashboard:{title:"首頁", sub:"張經理 · 產品部", render:pageManagerDashboard},
+    approvals:{title:"待審核表單", sub:"審核下屬假單／外出單／加班單", render:function(){return pageApprovals(function(r){ return teamMembersOf("張經理").map(function(e){return e.id;}).indexOf(r.empId)>-1 && ["leave","outing","overtime"].indexOf(r.type)>-1; },"下屬申請");}},
+    team:{title:"團隊出缺勤", sub:"檢視團隊今日出勤狀況", render:pageTeamAttendance},
+    teamcal:{title:"團隊行事曆", sub:"團隊假勤排程總覽", render:pageTeamCalendar}
+  },
+  hr: {
+    dashboard:{title:"首頁", sub:"周佳蓉 · 人資行政部", render:pageHrDashboard},
+    employees:{title:"員工管理", sub:"新增、編輯、停用員工資料", render:function(){return pageEmployees(false);}},
+    quotas:{title:"假勤時數設定", sub:"設定各員工請假／加班時數上限", render:pageQuotas},
+    approvals:{title:"待審核申請", sub:"補打卡／報帳／個資異動核准", render:function(){return pageApprovals(function(r){return ["reclock","expense","profile"].indexOf(r.type)>-1;},"全公司申請");}},
+    reports:{title:"報表匯出", sub:"請假／加班／工時報表", render:pageReports}
+  },
+  boss: {
+    overview:{title:"總覽", sub:"全公司營運與出勤概況", render:pageBossOverview},
+    employees:{title:"員工總覽", sub:"全公司員工名冊（唯讀）", render:function(){return pageEmployees(true);}},
+    allrequests:{title:"假勤總覽", sub:"全公司假勤申請紀錄（唯讀）", render:function(){return pageApprovals(function(){return true;},"全公司假勤紀錄",false);}},
+    permissions:{title:"權限管理", sub:"設定每位員工的系統角色", render:pagePermissions}
+  }
+};
+
+/* ---------------- render shell ---------------- */
+function buildNav(){
+  var items = NAV[state.role];
+  var html = '<div class="nav-section-label">'+ROLE_LABEL[state.role]+' 選單</div>';
+  html += items.map(function(it){
+    return '<button class="nav-item '+(state.page[state.role]===it.key?'active':'')+'" data-nav="'+it.key+'">'+icon(it.icon)+'<span>'+it.label+'</span></button>';
+  }).join("");
+  document.getElementById("nav").innerHTML = html;
+}
+function buildRoleSwitch(){
+  var html = Object.keys(ROLE_LABEL).map(function(r){
+    return '<button class="'+(state.role===r?'active':'')+'" data-role="'+r+'">'+ROLE_LABEL[r]+'</button>';
+  }).join("");
+  document.getElementById("roleSwitch").innerHTML = html;
+}
+function render(){
+  buildNav();
+  buildRoleSwitch();
+  var pageKey = state.page[state.role];
+  var def = PAGES[state.role][pageKey];
+  document.getElementById("pageTitle").textContent = def.title;
+  document.getElementById("pageSub").textContent = def.sub;
+  document.getElementById("content").innerHTML = def.render();
+  var u = ROLE_USER[state.role];
+  document.getElementById("userName").textContent = u.name;
+  document.getElementById("userRole").textContent = u.sub;
+  document.getElementById("avatar").textContent = u.initial;
+  attachPageHandlers();
+}
+
+/* ---------------- events ---------------- */
+document.getElementById("nav").addEventListener("click", function(e){
+  var btn = e.target.closest("[data-nav]");
+  if(!btn) return;
+  state.page[state.role] = btn.getAttribute("data-nav");
+  render();
+});
+document.getElementById("roleSwitch").addEventListener("click", function(e){
+  var btn = e.target.closest("[data-role]");
+  if(!btn) return;
+  state.role = btn.getAttribute("data-role");
+  persist();
+  document.getElementById("sidebar").classList.remove("open");
+  render();
+});
+document.getElementById("menuBtn").addEventListener("click", function(){
+  document.getElementById("sidebar").classList.toggle("open");
+});
+document.getElementById("content").addEventListener("click", function(e){
+  var approveBtn = e.target.closest('[data-act="approve"]');
+  var rejectBtn = e.target.closest('[data-act="reject"]');
+  if(approveBtn){ approveRequest(approveBtn.getAttribute("data-id"), true); return; }
+  if(rejectBtn){ approveRequest(rejectBtn.getAttribute("data-id"), false); return; }
+
+  var tabBtn = e.target.closest("[data-apply-tab]");
+  if(tabBtn){ applyTab = tabBtn.getAttribute("data-apply-tab"); render(); return; }
+
+  var gotoBtn = e.target.closest("[data-goto-apply]");
+  if(gotoBtn){ applyTab = gotoBtn.getAttribute("data-goto-apply"); state.page.employee = "apply"; render(); return; }
+
+  if(e.target.closest(".export-btn")){ toast("報表已產生（樣板示範，尚未串接實際檔案匯出）"); return; }
+  if(e.target.closest("#addEmpBtn")){ toast("此處將開啟「新增員工」表單（樣板示範）"); return; }
+  if(e.target.closest("[data-edit-emp]")){ toast("此處將開啟員工資料編輯表單（樣板示範）"); return; }
+  if(e.target.closest("[data-del-emp]")){ toast("此處將停用該員工帳號（樣板示範）"); return; }
+});
+document.getElementById("content").addEventListener("change", function(e){
+  if(e.target.matches("[data-quota]")){
+    var parts = e.target.getAttribute("data-quota").split("|");
+    QUOTAS[parts[0]][parts[1]].total = Number(e.target.value)||0;
+    toast("已更新「"+parts[1]+"」時數上限");
+  }
+  if(e.target.matches("[data-perm]")){
+    var emp = EMPLOYEES.find(function(x){return x.id===e.target.getAttribute("data-perm");});
+    if(emp){ emp.role = e.target.value; toast("已將 "+emp.name+" 的角色設為「"+ROLE_LABEL[e.target.value]+"」"); }
+  }
+});
+document.getElementById("content").addEventListener("submit", function(e){
+  e.preventDefault();
+  if(e.target.id === "reclockForm"){
+    var date = document.getElementById("rc-date").value;
+    var kind = document.getElementById("rc-kind").value;
+    var time = document.getElementById("rc-time").value;
+    var reason = document.getElementById("rc-reason").value;
+    REQUESTS.push({id:nextId(), type:"reclock", sub:"補打卡", applicant:ME.name, empId:ME.id, dept:ME.dept, start:date+" "+time, end:kind, reason:reason, status:"pending", submitted:"2026-11-23"});
+    toast("已送出補打卡申請，待行政核准");
+    render();
+  }
+  if(e.target.id === "applyForm"){
+    var type = e.target.getAttribute("data-type");
+    var reason = document.getElementById("ap-reason").value;
+    var rec = {id:nextId(), type:type, applicant:ME.name, empId:ME.id, dept:ME.dept, reason:reason, status:"pending", submitted:"2026-11-23"};
+    if(type==="leave"){
+      rec.sub = document.getElementById("ap-sub").value;
+      rec.hours = Number(document.getElementById("ap-hours").value)||0;
+      rec.start = document.getElementById("ap-start").value;
+      rec.end = document.getElementById("ap-end").value;
+    } else if(type==="outing" || type==="overtime"){
+      rec.sub = TYPE_LABEL[type];
+      rec.start = document.getElementById("ap-start").value + " " + document.getElementById("ap-time").value;
+      rec.end = "-";
+    } else if(type==="expense"){
+      rec.sub = "報帳";
+      rec.start = document.getElementById("ap-start").value;
+      rec.end = rec.start;
+      rec.amount = Number(document.getElementById("ap-amount").value)||0;
+    }
+    REQUESTS.push(rec);
+    toast("已送出"+TYPE_LABEL[type]+"申請，待審核");
+    render();
+  }
+  if(e.target.id === "profileForm"){
+    REQUESTS.push({id:nextId(), type:"profile", sub:"個資異動", applicant:ME.name, empId:ME.id, dept:ME.dept, field:"聯絡電話", from:"0912-345-678", to:document.getElementById("pf-phone").value, status:"pending", submitted:"2026-11-23"});
+    toast("已送出個人資料修改申請，待行政核准");
+    render();
+  }
+});
+document.getElementById("content").addEventListener("click", function(e){
+  var clockBtn = e.target.closest("#clockBtn");
+  if(!clockBtn) return;
+  if(!state.clockedIn){
+    state.clockedIn = true;
+    state.clockInAt = new Date().toLocaleTimeString("zh-TW",{hour:"2-digit",minute:"2-digit"});
+    toast("上班打卡成功 · "+state.clockInAt);
+  } else {
+    state.clockedIn = false;
+    toast("下班打卡成功，辛苦了！");
+  }
+  render();
+});
+function attachPageHandlers(){
+  var liveEl = document.getElementById("liveClock");
+  if(liveEl){
+    clearInterval(window.__clockTick);
+    window.__clockTick = setInterval(function(){
+      var el = document.getElementById("liveClock");
+      if(!el){ clearInterval(window.__clockTick); return; }
+      el.textContent = new Date().toLocaleTimeString("zh-TW",{hour:"2-digit",minute:"2-digit",second:"2-digit"});
+    }, 1000);
+  }
+}
+
+render();
+})();
+</script>
